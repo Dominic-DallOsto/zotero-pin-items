@@ -1,9 +1,13 @@
 pinitems-column-name = Pinned Items
 
-pin-item = Pin Item
-pin-items = Pin Items
-unpin-item = Unpin Item
-unpin-items = Unpin Items
+pin-item = { $numItems ->
+    [one] Pin Item
+   *[other] Pin Items
+}
+unpin-item = { $numItems ->
+    [one] Unpin Item
+   *[other] Unpin Items
+}
 
 pref-title = Pin Items
 

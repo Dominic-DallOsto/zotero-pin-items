@@ -19,24 +19,22 @@ async function onStartup() {
 
 	initLocale();
 
+	// Create ztoolkit for every window
+	addon.data.ztoolkit = createZToolkit();
+	addon.data.zoteroPinItemsOverlay = new ZoteroPinItems();
+
 	await onMainWindowLoad(window);
 }
 
 // eslint-disable-next-line @typescript-eslint/require-await
 async function onMainWindowLoad(win: Window): Promise<void> {
-	// Create ztoolkit for every window
-	addon.data.ztoolkit = createZToolkit();
-	addon.data.zoteroAnnotationsCountOverlay = new ZoteroPinItems();
+	addon.data.zoteroPinItemsOverlay?.loadWindow(win);
 }
 
-// eslint-disable-next-line @typescript-eslint/require-await
-async function onMainWindowUnload(win: Window): Promise<void> {
-	addon.data.zoteroAnnotationsCountOverlay?.unload();
-	ztoolkit.unregisterAll();
-	addon.data.dialog?.window?.close();
-}
+async function onMainWindowUnload(win: Window): Promise<void> {}
 
 function onShutdown(): void {
+	addon.data.zoteroPinItemsOverlay?.unload();
 	ztoolkit.unregisterAll();
 	addon.data.dialog?.window?.close();
 	// Remove addon object

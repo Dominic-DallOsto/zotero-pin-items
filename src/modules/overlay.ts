@@ -1,5 +1,5 @@
 import { config } from "../../package.json";
-import { getString } from "../utils/locale";
+import { getLocaleID, getString } from "../utils/locale";
 import {
 	getItemExtraProperty,
 	setItemExtraProperty,
@@ -28,16 +28,27 @@ enum SortOrderFiles {
 
 export default class ZoteroPinItems {
 	pinItemsColumnId?: string | false;
+	pinItemsMenuId?: string | false;
+	unpinItemsMenuId?: string | false;
 	preferenceUpdateObservers?: symbol[];
 
 	constructor() {
 		this.initialiseDefaultPreferences();
+
 		this.addPinItemsColumn();
 		this.addRightClickMenuItems();
 		this.addOverlayStyleSheet();
 		this.addPreferencesMenu();
 		this.addPreferenceUpdateObservers();
 		void this.addClickListenerToItemTree();
+	}
+
+	public loadWindow(win: Window) {
+		// Use Fluent for localization
+		// As mentioned in https://groups.google.com/g/zotero-dev/c/wirqnj_EQUQ/m/ud3k0SpMAAAJ
+		// As seen in https://github.com/zotero/make-it-red/blob/5a7ee1be2f147a327220c1e5a4129d6c6169999c/src-2.0/make-it-red.js#L33
+		// eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
+		win.MozXULElement.insertFTLIfNeeded("zotero-pin-items-addon.ftl");
 	}
 
 	public unload() {
@@ -75,16 +86,20 @@ export default class ZoteroPinItems {
 				index: number,
 				data: string,
 				column: { className: string },
+				isFirstColumn: boolean,
+				doc: Document,
 			) => {
 				const cell = this.createSpanElement(
 					`cell ${column.className}`,
 					"",
+					doc,
 				);
 				// always have an icon so we can click it to toggle the pin state
 				// but hide it if the item isn't pinned
 				const icon = this.createSpanElement(
 					"icon icon-css icon-pin",
 					"",
+					doc,
 				);
 				cell.append(icon);
 				if (data !== "T") {
@@ -146,8 +161,8 @@ export default class ZoteroPinItems {
 		);
 	}
 
-	createSpanElement(className: string, innerText: string) {
-		const span = document.createXULElement("span") as HTMLSpanElement;
+	createSpanElement(className: string, innerText: string, doc: Document) {
+		const span = doc.createXULElement("span") as HTMLSpanElement;
 		span.className = className;
 		span.innerText = innerText;
 		return span;
@@ -164,11 +179,12 @@ export default class ZoteroPinItems {
 		// If multiple collections are selected - return undefined
 		// Zotero <10 has getSelectedCollection, Zotero 10 has getSelectedCollections
 		let selectedCollections: Zotero.Collection[] = [];
-		if (ZoteroPane.getSelectedCollections) {
+		const zoteroPane = Zotero.getActiveZoteroPane();
+		if (zoteroPane?.getSelectedCollections) {
 			// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call
-			selectedCollections = ZoteroPane.getSelectedCollections();
+			selectedCollections = zoteroPane?.getSelectedCollections();
 		} else {
-			const collection = ZoteroPane.getSelectedCollection();
+			const collection = zoteroPane?.getSelectedCollection();
 			if (collection) {
 				selectedCollections = [collection];
 			}
@@ -253,87 +269,102 @@ export default class ZoteroPinItems {
 	}
 
 	addRightClickMenuItems() {
-		ztoolkit.Menu.register(
-			"item",
-			{
-				id: "zotero-pin-items-pin",
-				tag: "menuitem",
-				label: getString("pin-item"),
-				icon: "chrome://zotero/skin/16/universal/pin.svg",
-				getVisibility: (element, event) => {
-					// if the user has selected multiple collections, we don't offer to pin items
-					if (!this.getSelectedCollection()) {
-						return false;
-					}
-					const selectedItems = ZoteroPane.getSelectedItems().filter(
-						(item) => item.isRegularItem(),
-					);
-					if (selectedItems.length > 1) {
-						(element as XULMenuItemElement).label =
-							getString("pin-items");
-						return true; // multiple selected - show both
-					} else if (selectedItems.length == 1) {
-						(element as XULMenuItemElement).label =
-							getString("pin-item");
-						return !this.isItemPinned(selectedItems[0]); // not pinned - show pin button
-					} else {
-						return false;
-					}
+		this.pinItemsMenuId = Zotero.MenuManager.registerMenu({
+			menuID: "zotero-pin-items-pin",
+			pluginID: config.addonID,
+			target: "main/library/item",
+			menus: [
+				{
+					menuType: "menuitem",
+					l10nID: getLocaleID("pin-item"),
+					l10nArgs: { numItems: 1 },
+					icon: "chrome://zotero/skin/16/universal/pin.svg",
+					onShowing: (event, context) => {
+						// if the user has selected multiple collections, we don't offer to pin items
+						if (!this.getSelectedCollection()) {
+							context.setVisible(false);
+							return;
+						}
+						const selectedItems = context.items?.filter((item) =>
+							item.isRegularItem(),
+						);
+
+						if ((selectedItems?.length || 0) > 1) {
+							// context.setL10nArgs("pin-items")
+							context.setVisible(true); // multiple selected - show both
+						} else if (selectedItems?.length == 1) {
+							// context.setL10nArgs("pin-item")
+							context.setVisible(
+								!this.isItemPinned(selectedItems[0]) || false,
+							); // pinned - hide pin button
+						} else {
+							context.setVisible(false);
+						}
+						// whether to show "pin item" or "pin items"
+						context.setL10nArgs({
+							numItems: selectedItems?.length || 0,
+						});
+					},
+					onCommand: (event, context) => {
+						context.items
+							?.filter((item) => item.isRegularItem())
+							.forEach((item) => this.pinItem(item));
+					},
 				},
-				commandListener: (event) => {
-					ZoteroPane.getSelectedItems()
-						.filter((item) => item.isRegularItem())
-						.forEach((item) => this.pinItem(item));
+			],
+		});
+
+		this.unpinItemsMenuId = Zotero.MenuManager.registerMenu({
+			menuID: "zotero-pin-items-unpin",
+			pluginID: config.addonID,
+			target: "main/library/item",
+			menus: [
+				{
+					menuType: "menuitem",
+					l10nID: getLocaleID("unpin-item"),
+					l10nArgs: { numItems: 1 },
+					icon: "chrome://zotero/skin/16/universal/pin-remove.svg",
+					onShowing: (event, context) => {
+						// if the user has selected multiple collections, we don't offer to unpin items
+						if (!this.getSelectedCollection()) {
+							context.setVisible(false);
+							return;
+						}
+						const selectedItems = context.items?.filter((item) =>
+							item.isRegularItem(),
+						);
+
+						if ((selectedItems?.length || 0) > 1) {
+							context.setVisible(true); // multiple selected - show both
+						} else if (selectedItems?.length == 1) {
+							context.setVisible(
+								this.isItemPinned(selectedItems[0]) || false,
+							); // pinned - show unpin button
+						} else {
+							context.setVisible(false);
+						}
+						// whether to show "unpin item" or "unpin items"
+						context.setL10nArgs({
+							numItems: selectedItems?.length || 0,
+						});
+					},
+					onCommand: (event, context) => {
+						context.items
+							?.filter((item) => item.isRegularItem())
+							.forEach((item) => this.unpinItem(item));
+					},
 				},
-			},
-			"after",
-			Zotero.getMainWindow().document.querySelector(
-				".menuitem-iconic.zotero-menuitem-reindex",
-			) as XULMenuItemElement,
-		);
-		ztoolkit.Menu.register(
-			"item",
-			{
-				id: "zotero-pin-items-unpin",
-				tag: "menuitem",
-				label: getString("unpin-item"),
-				icon: "chrome://zotero/skin/16/universal/pin-remove.svg",
-				getVisibility: (element, event) => {
-					// if the user has selected multiple collections, we don't offer to pin items
-					if (!this.getSelectedCollection()) {
-						return false;
-					}
-					const selectedItems = ZoteroPane.getSelectedItems().filter(
-						(item) => item.isRegularItem(),
-					);
-					if (selectedItems.length > 1) {
-						(element as XULMenuItemElement).label =
-							getString("unpin-items");
-						return true; // multiple selected - show both
-					} else if (selectedItems.length == 1) {
-						(element as XULMenuItemElement).label =
-							getString("unpin-item");
-						return this.isItemPinned(selectedItems[0]); // pinned - show unpin button
-					} else {
-						return false;
-					}
-				},
-				commandListener: (event) => {
-					ZoteroPane.getSelectedItems()
-						.filter((item) => item.isRegularItem())
-						.forEach((item) => this.unpinItem(item));
-				},
-			},
-			"after",
-			Zotero.getMainWindow().document.querySelector(
-				"#zotero-pin-items-pin",
-			) as XULMenuItemElement,
-		);
+			],
+		});
 	}
 
 	removeRightClickMenuItems() {
-		ztoolkit.Menu.unregister("zotero-pin-items-pin");
-		ztoolkit.Menu.unregister("zotero-pin-items-unpin");
+		if (this.pinItemsMenuId) {
+			Zotero.MenuManager.unregisterMenu(this.pinItemsMenuId);
+		}
+		if (this.unpinItemsMenuId) {
+			Zotero.MenuManager.unregisterMenu(this.unpinItemsMenuId);
+		}
 	}
 
 	addOverlayStyleSheet() {

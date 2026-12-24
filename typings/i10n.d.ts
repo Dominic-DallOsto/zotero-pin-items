@@ -4,7 +4,6 @@
 // @ts-nocheck
 export type FluentMessageId =
   | 'pin-item'
-  | 'pin-items'
   | 'pinitems-column-name'
   | 'pref-pinitems-sort-order-ascending'
   | 'pref-pinitems-sort-order-descending'
@@ -15,5 +14,4 @@ export type FluentMessageId =
   | 'pref-pinitems-sort-order-files-title'
   | 'pref-pinitems-sort-order-title'
   | 'pref-title'
-  | 'unpin-item'
-  | 'unpin-items';
+  | 'unpin-item';

@@ -1,5 +1,4 @@
-import { ColumnOptions } from "zotero-plugin-toolkit/dist/helpers/virtualizedTable";
-import { DialogHelper } from "zotero-plugin-toolkit/dist/helpers/dialog";
+import { ColumnOptions, DialogHelper } from "zotero-plugin-toolkit";
 import hooks from "./hooks";
 import ZoteroPinItems from "./modules/overlay";
 import { createZToolkit } from "./utils/ztoolkit";
@@ -19,7 +18,7 @@ class Addon {
 			rows: Array<{ [dataKey: string]: string }>;
 		};
 		dialog?: DialogHelper;
-		zoteroAnnotationsCountOverlay?: ZoteroPinItems;
+		zoteroPinItemsOverlay?: ZoteroPinItems;
 	};
 	// Lifecycle hooks
 	public hooks: typeof hooks;
